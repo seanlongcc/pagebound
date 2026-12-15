@@ -105,8 +105,7 @@ func _initialize() -> void:
 		"scenario": options.get("scenario", DEFAULT_SCENARIO),
 		"options": options,
 		"design_source_consulted": [
-			"PAGEBOUND_CODEX_GDD_v1_5.md section 49",
-			"design/gdd/object-pooling-and-performance-debug.md",
+			"docs/development.md#performance",
 		],
 		"snapshots": {
 			"initial": initial_snapshot,
