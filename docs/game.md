@@ -26,7 +26,7 @@ The prototype runs on a **64 × 40 m** page. Start with Dog, no passive items an
 
 The first minute ramps from 8 to about 25 living enemies with no extra pressure spawns. After that, refills spend the same spawn credit as pressure waves. The 30-minute curves move toward 320 living enemies, 1.0 to 0.2 s between waves and a **2 to 15 kills/s** target. Health scales by `1 + 7 × p^1.6`, where `p` is elapsed time divided by 30 minutes, clamped to 0–1.
 
-Collect Color Motes to gain XP. The player attracts them within 3 m. Dog picks a mote within 6 m of the player and finishes the trip even if the player moves away. Collection by someone else or an invalid pickup ends the fetch. Award XP once on collection, including any merged value.
+Collect Color Motes to gain XP. The player attracts them within 3 m. Dog picks a mote within 6 m of the player and finishes the trip even if the player moves away. Collection by someone else should end the fetch. Immediate reuse of the same pickup node can currently send Dog after a different mote. Award XP once on collection, including any merged value.
 
 [RunLevelTracker](../src/runtime/run_level_tracker.gd) owns the curve. Costs start at 25 XP, rising by 50 per level through level 20, then 65 through level 40 and 80 thereafter. Level 50 takes 67,225 XP total. Carry surplus into the next level and queue one draft per level gained.
 

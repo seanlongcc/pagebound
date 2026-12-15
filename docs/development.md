@@ -24,6 +24,7 @@ Use **Godot 4.6.2** with GDScript. Open [project.godot](../project.godot) and ru
 - Start with the relevant [game rule](game.md) or catalog entry. Existing `.tres` files contain the live base values. Check the factory fallback as well. A passing fallback can hide a broken resource path. Keep temporary levels, bonuses and timers off shared resources.
 - Route hits through `DamageModel.apply_damage()`. Health changes once, then the bus emits `damage_resolved` and, on a kill, `entity_died`. Use the event's world position for drops and objectives. A pooled node can represent another enemy by the next frame.
 - Death drops XP. Collection credits it. The tracker carries surplus into the next level. Drafts pause play and queue additional level gains. Check the resulting stats after selection and after retry.
+- Use `debug_presented_count()` to check damage feedback. The pool preallocates 16 labels before the first hit. Check `debug_active_count()` for stale numbers on retry.
 - Keep the runtime focused on wiring. Put a new rule in the owning script above. If a node moves, check shell validation, scene paths and tests together.
 
 ## Run checks

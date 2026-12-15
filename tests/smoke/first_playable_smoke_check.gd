@@ -34,7 +34,7 @@ func _initialize() -> void:
 	_assert_true(enemy is CharacterBody3D, "enemy must spawn as CharacterBody3D", failures)
 	_assert_true(enemy_health != null and enemy_health.has_method("is_alive"), "enemy must own health", failures)
 	_assert_true(weapon_manager != null and weapon_manager.has_method("debug_hit_count"), "auto weapon manager must exist", failures)
-	_assert_true(damage_manager != null and damage_manager.has_method("debug_spawned_count"), "damage number manager must exist", failures)
+	_assert_true(damage_manager != null and damage_manager.has_method("debug_presented_count"), "damage number manager must report presented hits", failures)
 	_assert_true(pagecraft_manager != null and pagecraft_manager.has_method("debug_mark_count"), "Pagecraft manager must exist", failures)
 	_assert_true(runtime != null and runtime.has_method("debug_xp_total"), "runtime XP stub must exist", failures)
 	_assert_true(camera != null and camera.current, "gameplay camera must be current", failures)
@@ -67,8 +67,7 @@ func _initialize() -> void:
 	if weapon_manager != null:
 		_assert_true(weapon_manager.debug_hit_count() > 0, "auto weapon must hit", failures)
 	_assert_true(runtime.debug_enemies_defeated() > 0, "at least one enemy must die", failures)
-	if damage_manager != null:
-		_assert_true(damage_manager.debug_spawned_count() > 0, "damage numbers must spawn", failures)
+	_assert_true(damage_manager.debug_presented_count() > 0, "a hit must display a damage number", failures)
 	if runtime != null and runtime.debug_xp_total() == 0:
 		var pickup := _first_visible_pickup(root)
 		if player != null and pickup != null:
