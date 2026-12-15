@@ -1,28 +1,24 @@
 class_name FirstPlayableRuntime
 extends Node
 
+const Shell := preload("res://src/shell/shell_refs.gd")
 const InputActionsScript := preload("res://src/input/input_actions.gd")
 const DamageModelScript := preload("res://src/combat/damage_model.gd")
 const DamageNumberManagerScript := preload("res://src/feedback/damage_number_manager.gd")
-const HealthComponentScript := preload("res://src/combat/health_component.gd")
-const PlayerControllerScript := preload("res://src/player/player_controller.gd")
 const PagecraftManagerScript := preload("res://src/pagecraft/pagecraft_manager.gd")
 const AutoWeaponManagerScript := preload("res://src/weapons/auto_weapon_manager.gd")
-const FirstPlayableCameraControllerScript := preload("res://src/runtime/first_playable_camera_controller.gd")
 const FirstPlayablePageEventOrchestratorScript := preload("res://src/runtime/first_playable_page_event_orchestrator.gd")
 const FirstPlayableRunUiScript := preload("res://src/runtime/first_playable_run_ui.gd")
 const ActiveEnemyRegistryScript := preload("res://src/runtime/active_enemy_registry.gd")
-const DogSupportPetScript := preload("res://src/runtime/dog_support_pet.gd")
 const CrownlessEchoControllerScript := preload("res://src/runtime/crownless_echo_controller.gd")
 const RunDirectorScript := preload("res://src/runtime/run_director.gd")
 const RunDraftControllerScript := preload("res://src/runtime/run_draft_controller.gd")
 const RunLevelTrackerScript := preload("res://src/runtime/run_level_tracker.gd")
 const RunMenuControllerScript := preload("res://src/runtime/run_menu_controller.gd")
+const RunPartyScript := preload("res://src/runtime/run_party.gd")
 const RunPauseSummaryBuilderScript := preload("res://src/runtime/run_pause_summary_builder.gd")
 const RunUpgradeStateScript := preload("res://src/runtime/run_upgrade_state.gd")
 const StarterWeaponSelectionScript := preload("res://src/runtime/starter_weapon_selection.gd")
-const XpRangeDebugCirclesScript := preload("res://src/runtime/xp_range_debug_circles.gd")
-const XpPickupScript := preload("res://src/pickups/xp_pickup.gd")
 const XpPickupPoolScript := preload("res://src/pickups/xp_pickup_pool.gd")
 const PrototypeContentFactoryScript := preload("res://src/data/prototype_content_factory.gd")
 const RuntimeEventBusScript := preload("res://src/events/runtime_event_bus.gd")
@@ -30,20 +26,24 @@ const PAGE_HALF_EXTENTS := Vector2(32.0, 20.0)
 
 @export var enable_first_playable_loop := true
 
-var _input_actions = InputActionsScript.new()
-var _camera_controller = FirstPlayableCameraControllerScript.new()
-var _content_factory = PrototypeContentFactoryScript.new()
-var _damage_model = DamageModelScript.new()
-var _level_tracker = RunLevelTrackerScript.new()
-var _page_event_orchestrator = FirstPlayablePageEventOrchestratorScript.new()
-var _boss_controller = CrownlessEchoControllerScript.new()
-var _run_ui = FirstPlayableRunUiScript.new()
-var _upgrade_state = RunUpgradeStateScript.new()
-var _starter_weapon_selection = StarterWeaponSelectionScript.new()
-var _xp_range_debug_circles = XpRangeDebugCirclesScript.new()
-var _event_bus: Node
-var _draft_controller: Node
-var _menu_controller: Node
+var _shell: Shell
+var _party := RunPartyScript.new()
+var _content_factory := PrototypeContentFactoryScript.new()
+var _damage_model := DamageModelScript.new()
+var _level_tracker := RunLevelTrackerScript.new()
+var _page_event_orchestrator := FirstPlayablePageEventOrchestratorScript.new()
+var _boss_controller := CrownlessEchoControllerScript.new()
+var _run_ui := FirstPlayableRunUiScript.new()
+var _upgrade_state := RunUpgradeStateScript.new()
+var _starter_weapon_selection := StarterWeaponSelectionScript.new()
+var _event_bus: RuntimeEventBusScript
+var _registry: ActiveEnemyRegistryScript
+var _xp_pool: XpPickupPoolScript
+var _pagecraft: PagecraftManagerScript
+var _director: RunDirectorScript
+var _weapons: AutoWeaponManagerScript
+var _draft_controller: RunDraftControllerScript
+var _menu_controller: RunMenuControllerScript
 var _contact_damage_cooldown_remaining := 0.0
 var _run_started := false
 var _run_ended := false
@@ -53,40 +53,78 @@ var _dog_feedback_remaining := 0.0
 
 
 func _ready() -> void:
-	if not enable_first_playable_loop:
-		return
-	call_deferred("_initialize_first_playable_loop")
+	if enable_first_playable_loop:
+		call_deferred("_initialize_first_playable_loop")
 
 
 func _physics_process(delta: float) -> void:
-	if not enable_first_playable_loop:
-		return
-	if not _run_started or _run_ended:
+	if not enable_first_playable_loop or not _run_started or _run_ended:
 		return
 	_tick_contact_damage(delta)
 	_tick_dog_feedback(delta)
-	_xp_range_debug_circles.update()
-	_page_event_orchestrator.tick(_run_time_seconds(), delta, _run_director())
-	_boss_controller.tick(_run_time_seconds(), _page_event_orchestrator.is_active())
-	_check_vertical_slice_end()
+	_party.ranges.update()
+	_tick_encounters(_director.debug_run_time(), delta)
 	_update_hud()
 
 
+func _tick_encounters(seconds: float, delta: float) -> void:
+	_page_event_orchestrator.tick(seconds, delta, _director)
+	_boss_controller.tick(seconds, _page_event_orchestrator.is_active())
+
+
 func _initialize_first_playable_loop() -> void:
-	_input_actions.ensure_default_actions()
+	_shell = get_node("../../GameBootstrap").boot_refs
+	if _shell == null:
+		return
+	InputActionsScript.new().ensure_default_actions()
 	_upgrade_state.configure(_content_factory)
-	_ensure_runtime_services()
-	_ensure_active_enemy_registry()
-	_ensure_xp_pickup_pool()
-	_ensure_damage_number_manager()
-	_ensure_pagecraft_manager()
-	_ensure_minimal_hud()
+	_bind_services()
+	_run_ui.ensure_hud(_shell.hud)
 	_run_ui.set_hud_visible(false)
-	_ensure_page_event_orchestrator()
-	_ensure_draft_controller()
-	_ensure_menu_controller()
-	if _menu_controller != null and _menu_controller.has_method("show_start_menu"):
-		_menu_controller.show_start_menu()
+	_bind_menus()
+	_page_event_orchestrator.ensure(_shell.run_root, _shell.hud, null, PAGE_HALF_EXTENTS)
+	_page_event_orchestrator.event_completed.connect(_on_page_event_completed)
+	_menu_controller.show_start_menu()
+
+
+## These scene-owned services and their signal connections survive retries.
+func _bind_services() -> void:
+	_event_bus = _mount(_shell.run_root, "RuntimeEventBus", RuntimeEventBusScript)
+	_damage_model.configure(_event_bus)
+	_event_bus.entity_died.connect(_on_entity_died)
+	_event_bus.draft_choice_selected.connect(_on_draft_choice_selected)
+	_level_tracker.configure(_event_bus)
+	_registry = _mount(_shell.run_root, "ActiveEnemyRegistry", ActiveEnemyRegistryScript)
+	_registry.configure(_shell.enemies)
+	_xp_pool = _mount(_shell.run_root, "XpPickupPool", XpPickupPoolScript)
+	_xp_pool.configure(_shell.pickups, null)
+	_xp_pool.collected.connect(_on_xp_pickup_collected)
+	var numbers: DamageNumberManagerScript = _mount(_shell.damage_numbers, "DamageNumberManager", DamageNumberManagerScript)
+	numbers.configure(_event_bus, _shell.damage_numbers)
+	_pagecraft = _mount(_shell.pagecraft, "PagecraftManager", PagecraftManagerScript)
+	_pagecraft.configure(_event_bus, _shell.pagecraft, _damage_model, _shell.enemies, _upgrade_state)
+
+
+func _bind_menus() -> void:
+	_draft_controller = _mount(_shell.run_root, "RunDraftController", RunDraftControllerScript)
+	_draft_controller.configure(_event_bus, _shell.modal_layer, _shell.level_up_screen, _upgrade_state, _shell.hud)
+	_menu_controller = _mount(_shell.run_root, "RunMenuController", RunMenuControllerScript)
+	_menu_controller.configure(_shell.modal_layer)
+	_menu_controller.start_requested.connect(_show_starter_weapon_select)
+	_menu_controller.starter_weapon_selected.connect(_start_run_with_starter_weapon)
+	_menu_controller.retry_requested.connect(_show_starter_weapon_select)
+	_menu_controller.main_menu_requested.connect(_return_to_main_menu)
+	_menu_controller.pause_requested.connect(_show_pause_menu)
+	_menu_controller.resume_requested.connect(_resume_from_pause)
+
+
+func _mount(parent: Node, node_name: String, script: GDScript) -> Node:
+	var child := parent.get_node_or_null(node_name)
+	if child == null:
+		child = script.new()
+		child.name = node_name
+		parent.add_child(child)
+	return child
 
 
 func _start_run() -> void:
@@ -94,47 +132,35 @@ func _start_run() -> void:
 	_run_started = true
 	_run_ended = false
 	_enemies_defeated = 0
-	if get_tree() != null:
-		get_tree().paused = false
-	_ensure_runtime_services()
-	_ensure_active_enemy_registry()
-	_ensure_xp_pickup_pool()
-	_ensure_damage_number_manager()
-	_ensure_pagecraft_manager()
-	_ensure_minimal_hud()
-	_ensure_page_event_orchestrator()
-	_ensure_draft_controller()
-	_spawn_player()
-	_ensure_xp_pickup_pool()
-	_ensure_dog_pet()
-	_configure_xp_range_debug_circles()
-	_ensure_boss_controller()
-	_ensure_run_director()
-	_ensure_weapon_manager()
+	get_tree().paused = false
+	_party.spawn(_shell, PAGE_HALF_EXTENTS)
+	_party.player.dash_path_sampled.connect(_on_player_dash_path_sampled)
+	_party.dog.pickup_assisted.connect(_on_dog_pickup_assisted)
+	_xp_pool.configure(_shell.pickups, player())
+	_start_combat()
+	_run_ui.update_loadout(_loadout_context())
 	_run_ui.set_hud_visible(true)
-	if _menu_controller != null and _menu_controller.has_method("hide_all"):
-		_menu_controller.hide_all()
-	var director := _run_director()
-	if director != null and director.has_method("start"):
-		director.start()
-	if player() != null:
-		player().global_position = Vector3.ZERO
-		if player().has_method("reset_to_spawn_position"):
-			player().reset_to_spawn_position(Vector3.ZERO)
-		_camera_controller.ensure_follow(player(), _camera_rig())
-		_camera_controller.snap_to_target(player(), _camera_rig(), _camera())
+	_menu_controller.hide_all()
 	_update_hud()
 
 
+func _start_combat() -> void:
+	_page_event_orchestrator.ensure(_shell.run_root, _shell.hud, player(), PAGE_HALF_EXTENTS)
+	_boss_controller.configure(_shell.enemies, player(), _damage_model, PAGE_HALF_EXTENTS)
+	_director = _mount(_shell.run_root, "RunDirector", RunDirectorScript)
+	_director.configure(_shell.enemies, player(), _content_factory, PAGE_HALF_EXTENTS)
+	_weapons = _mount(_shell.projectiles, "WeaponManager", AutoWeaponManagerScript)
+	_weapons.configure(player(), _shell.enemies, _damage_model, _starter_weapon_data(), _pagecraft, _upgrade_state, _content_factory)
+	_director.start()
+
+
 func _show_starter_weapon_select() -> void:
-	if _menu_controller != null and _menu_controller.has_method("show_starter_weapon_select"):
-		_menu_controller.show_starter_weapon_select(_starter_weapon_selection.starter_weapon_options(_content_factory))
+	_menu_controller.show_starter_weapon_select(_starter_weapon_selection.starter_weapon_options(_content_factory))
 
 
 func _start_run_with_starter_weapon(weapon_id: StringName) -> void:
-	if _upgrade_state.has_method("set_starter_weapon") and not _upgrade_state.set_starter_weapon(weapon_id):
-		return
-	_start_run()
+	if _upgrade_state.set_starter_weapon(weapon_id):
+		_start_run()
 
 
 func _starter_weapon_data() -> Resource:
@@ -143,7 +169,7 @@ func _starter_weapon_data() -> Resource:
 
 ## Returns the current player instance if one exists.
 func player() -> CharacterBody3D:
-	return _players_root().get_node_or_null("Player") as CharacterBody3D
+	return _party.player
 
 
 ## Returns the scene-owned runtime event bus.
@@ -208,19 +234,19 @@ func debug_spawn_xp_pickup(world_position: Vector3, amount: int) -> void:
 
 ## Returns XP pickup pool stats for smoke/debug checks.
 func debug_xp_pickup_pool_stats() -> Dictionary:
-	var pool := _xp_pickup_pool()
+	var pool := _xp_pool
 	if pool == null:
 		return {}
 	return {
-		"active": pool.debug_active_count() if pool.has_method("debug_active_count") else 0,
-		"inactive": pool.debug_inactive_count() if pool.has_method("debug_inactive_count") else 0,
-		"total": pool.debug_total_count() if pool.has_method("debug_total_count") else 0,
-		"hard_cap": pool.debug_hard_cap() if pool.has_method("debug_hard_cap") else 0,
-		"spawned": pool.debug_spawned_count() if pool.has_method("debug_spawned_count") else 0,
-		"reused": pool.debug_reused_count() if pool.has_method("debug_reused_count") else 0,
-		"returned": pool.debug_returned_count() if pool.has_method("debug_returned_count") else 0,
-		"merged": pool.debug_merged_count() if pool.has_method("debug_merged_count") else 0,
-		"dropped": pool.debug_dropped_count() if pool.has_method("debug_dropped_count") else 0,
+		"active": pool.debug_active_count(),
+		"inactive": pool.debug_inactive_count(),
+		"total": pool.debug_total_count(),
+		"hard_cap": pool.debug_hard_cap(),
+		"spawned": pool.debug_spawned_count(),
+		"reused": pool.debug_reused_count(),
+		"returned": pool.debug_returned_count(),
+		"merged": pool.debug_merged_count(),
+		"dropped": pool.debug_dropped_count(),
 	}
 
 
@@ -231,46 +257,40 @@ func debug_run_ended() -> bool:
 
 ## Returns true while prototype draft UI is open.
 func debug_draft_is_open() -> bool:
-	return _draft_controller != null and _draft_controller.has_method("is_draft_open") and _draft_controller.is_draft_open()
+	return _draft_controller != null and _draft_controller.is_draft_open()
 
 
 ## Returns current prototype draft choice count.
 func debug_draft_choice_count() -> int:
-	if _draft_controller == null or not _draft_controller.has_method("debug_choice_count"):
-		return 0
-	return _draft_controller.debug_choice_count()
+	return _draft_controller.debug_choice_count() if _draft_controller != null else 0
 
 
 ## Returns visible draft choice ID at index for smoke checks.
 func debug_draft_choice_id_at(choice_index: int) -> StringName:
-	if _draft_controller == null or not _draft_controller.has_method("debug_choice_id_at"):
-		return &""
-	return _draft_controller.debug_choice_id_at(choice_index)
+	return _draft_controller.debug_choice_id_at(choice_index) if _draft_controller != null else &""
 
 
 ## Accepts the focused/default draft choice for smoke checks.
 func debug_accept_focused_draft_choice() -> void:
-	if _draft_controller != null and _draft_controller.has_method("accept_focused_choice"):
+	if _draft_controller != null:
 		_draft_controller.accept_focused_choice()
 
 
 ## Focuses a draft choice for smoke checks.
 func debug_focus_draft_choice_index(choice_index: int) -> void:
-	if _draft_controller != null and _draft_controller.has_method("focus_choice_index"):
+	if _draft_controller != null:
 		_draft_controller.focus_choice_index(choice_index)
 
 
 ## Focuses a visible draft choice by ID for smoke checks.
 func debug_focus_draft_choice_id(choice_id: StringName) -> void:
-	if _draft_controller != null and _draft_controller.has_method("focus_choice_id"):
+	if _draft_controller != null:
 		_draft_controller.focus_choice_id(choice_id)
 
 
 ## Returns last selected draft choice ID for smoke checks.
 func debug_selected_draft_choice_id() -> StringName:
-	if _draft_controller == null or not _draft_controller.has_method("debug_selected_choice_id"):
-		return &""
-	return _draft_controller.debug_selected_choice_id()
+	return _draft_controller.debug_selected_choice_id() if _draft_controller != null else &""
 
 
 ## Applies a prototype upgrade choice for smoke/debug checks.
@@ -280,8 +300,6 @@ func debug_apply_upgrade_choice(choice_id: StringName) -> void:
 
 ## Applies a specific rolled weapon upgrade stat for smoke/debug checks.
 func debug_apply_weapon_upgrade_stat(weapon_id: StringName, stat_id: StringName) -> void:
-	if _upgrade_state == null or not _upgrade_state.has_method("debug_weapon_upgrade_choice_id"):
-		return
 	var choice_id: StringName = _upgrade_state.debug_weapon_upgrade_choice_id(weapon_id, stat_id)
 	if choice_id != &"":
 		_apply_upgrade_choice(choice_id)
@@ -299,39 +317,27 @@ func debug_waxlight_cooldown_multiplier() -> float:
 
 ## Returns first-playable player health for smoke/debug checks.
 func debug_player_health() -> float:
-	var health := _player_health()
-	if health == null or not "current_health" in health:
-		return 0.0
-	return health.current_health
+	return _party.health.current_health if _party.health != null else 0.0
 
 
 ## Returns first-playable player max health for smoke/debug checks.
 func debug_player_max_health() -> float:
-	var health := _player_health()
-	if health == null or not "max_health" in health:
-		return 0.0
-	return health.max_health
+	return _party.health.max_health if _party.health != null else 0.0
 
 
 ## Returns currently owned weapon IDs for smoke/debug checks.
 func debug_owned_weapon_ids() -> Array[StringName]:
-	if _upgrade_state.has_method("owned_weapon_ids"):
-		return _upgrade_state.owned_weapon_ids()
-	return []
+	return _upgrade_state.owned_weapon_ids()
 
 
 ## Returns current weapon level for smoke/debug checks.
 func debug_weapon_level(weapon_id: StringName) -> int:
-	if _upgrade_state.has_method("weapon_level"):
-		return _upgrade_state.weapon_level(weapon_id)
-	return 0
+	return _upgrade_state.weapon_level(weapon_id)
 
 
 ## Returns currently owned passive IDs for smoke/debug checks.
 func debug_owned_passive_ids() -> Array[StringName]:
-	if _upgrade_state.has_method("owned_passive_ids"):
-		return _upgrade_state.owned_passive_ids()
-	return []
+	return _upgrade_state.owned_passive_ids()
 
 
 ## Returns enemy defeat count for summary smoke checks.
@@ -341,18 +347,16 @@ func debug_enemies_defeated() -> int:
 
 ## Kills the player through normal damage flow for smoke checks.
 func debug_kill_player() -> void:
-	var health := _player_health()
+	var health := _party.health
 	if health != null:
 		_damage_model.apply_damage(health, &"debug_kill", 99999.0, [&"debug"])
 
 
 ## Forces director run time and timeline checks for smoke tests.
 func debug_force_run_time(seconds: float) -> void:
-	var director := _run_director()
-	if director != null and director.has_method("debug_force_run_time"):
-		director.debug_force_run_time(seconds)
-	_page_event_orchestrator.tick(seconds, 0.0, director)
-	_boss_controller.tick(seconds, _page_event_orchestrator.is_active())
+	if _director != null:
+		_director.debug_force_run_time(seconds)
+	_tick_encounters(seconds, 0.0)
 	_update_hud()
 
 
@@ -392,18 +396,12 @@ func debug_damage_boss(amount: float) -> void:
 
 ## Returns Dog assist aura radius for smoke/debug checks.
 func debug_dog_aura_radius() -> float:
-	var dog := _dog_pet()
-	if dog != null and dog.has_method("aura_radius"):
-		return dog.aura_radius()
-	return 0.0
+	return _party.dog.aura_radius() if _party.dog != null else 0.0
 
 
 ## Returns Dog fetch acquisition range for smoke/debug checks.
 func debug_dog_fetch_range() -> float:
-	var dog := _dog_pet()
-	if dog != null and dog.has_method("fetch_range"):
-		return dog.fetch_range()
-	return debug_dog_aura_radius()
+	return _party.dog.fetch_range() if _party.dog != null else 0.0
 
 
 ## Toggles Escape pause menu for smoke/debug checks.
@@ -416,17 +414,15 @@ func debug_toggle_pause_menu() -> void:
 
 ## Sets Dog support tier for smoke/debug checks.
 func debug_set_dog_tier(tier: int) -> void:
-	var dog := _dog_pet()
-	if dog != null and dog.has_method("set_tier"):
-		dog.set_tier(tier)
-	_configure_xp_range_debug_circles()
+	if _party.dog != null:
+		_party.dog.set_tier(tier)
+	_party.ranges.update()
 	_update_hud()
 
 
 ## Returns whether Dog accepts a pickup type at its current tier.
 func debug_dog_accepts_pickup_type(pickup_type: StringName) -> bool:
-	var dog := _dog_pet()
-	return dog != null and dog.has_method("accepts_pickup_type") and dog.accepts_pickup_type(pickup_type)
+	return _party.dog != null and _party.dog.accepts_pickup_type(pickup_type)
 
 
 ## Returns current Dog HUD feedback text.
@@ -436,195 +432,17 @@ func debug_dog_feedback_text() -> String:
 
 ## Shows or hides developer-only XP pickup/fetch range circles.
 func debug_set_xp_range_circles_visible(visible: bool) -> void:
-	_configure_xp_range_debug_circles()
-	_xp_range_debug_circles.set_visible_enabled(visible)
+	_party.ranges.set_visible_enabled(visible)
 
 
 ## Returns visible developer-only XP pickup/fetch range circles.
 func debug_xp_range_circle_count() -> int:
-	_configure_xp_range_debug_circles()
-	return _xp_range_debug_circles.circle_count()
-
-
-func _ensure_runtime_services() -> void:
-	_event_bus = _run_root().get_node_or_null("RuntimeEventBus")
-	if _event_bus == null:
-		_event_bus = RuntimeEventBusScript.new()
-		_event_bus.name = "RuntimeEventBus"
-		_run_root().add_child(_event_bus)
-	_damage_model.configure(_event_bus)
-	if _event_bus.has_signal("entity_died") and not _event_bus.entity_died.is_connected(_on_entity_died):
-		_event_bus.entity_died.connect(_on_entity_died)
-	if _event_bus.has_signal("draft_choice_selected") and not _event_bus.draft_choice_selected.is_connected(_on_draft_choice_selected):
-		_event_bus.draft_choice_selected.connect(_on_draft_choice_selected)
-	_level_tracker.configure(_event_bus)
-
-
-func _ensure_active_enemy_registry() -> void:
-	var registry := _active_enemy_registry()
-	if registry == null:
-		registry = ActiveEnemyRegistryScript.new()
-		registry.name = "ActiveEnemyRegistry"
-		_run_root().add_child(registry)
-	if registry.has_method("configure"):
-		registry.configure(_enemies_root())
-		return
-
-
-func _ensure_xp_pickup_pool() -> void:
-	var pool := _xp_pickup_pool()
-	if pool == null:
-		pool = XpPickupPoolScript.new()
-		pool.name = "XpPickupPool"
-		_run_root().add_child(pool)
-	if pool.has_method("configure"):
-		pool.configure(_pickups_root(), player())
-	if pool.has_signal("collected") and not pool.collected.is_connected(_on_xp_pickup_collected):
-		pool.collected.connect(_on_xp_pickup_collected)
-
-
-func _ensure_damage_number_manager() -> void:
-	var manager := _damage_numbers_root().get_node_or_null("DamageNumberManager")
-	if manager == null:
-		manager = DamageNumberManagerScript.new()
-		manager.name = "DamageNumberManager"
-		_damage_numbers_root().add_child(manager)
-	if manager.has_method("configure"):
-		manager.configure(_event_bus, _damage_numbers_root())
-
-
-func _spawn_player() -> void:
-	if player() != null:
-		return
-	var player_body := CharacterBody3D.new()
-	player_body.name = "Player"
-	player_body.set_script(PlayerControllerScript)
-	_players_root().add_child(player_body)
-	player_body.global_position = Vector3.ZERO
-	if "page_half_extents" in player_body:
-		player_body.page_half_extents = PAGE_HALF_EXTENTS
-	_camera_controller.configure_camera(_camera(), _camera_rig())
-	if player_body.has_method("set_follow_camera"):
-		player_body.set_follow_camera(_camera())
-	_ensure_health(player_body, &"player_hero", 1000.0, &"player")
-	_camera_controller.ensure_follow(player_body, _camera_rig())
-	_connect_player_dash(player_body)
-
-
-func _ensure_weapon_manager() -> void:
-	var manager := _projectiles_root().get_node_or_null("WeaponManager")
-	if manager == null:
-		manager = AutoWeaponManagerScript.new()
-		manager.name = "WeaponManager"
-		_projectiles_root().add_child(manager)
-	if manager.has_method("configure"):
-		manager.configure(player(), _enemies_root(), _damage_model, _starter_weapon_data(), _pagecraft_manager(), _upgrade_state, _content_factory)
-
-
-func _ensure_dog_pet() -> void:
-	var dog := _dog_pet()
-	if dog == null:
-		dog = DogSupportPetScript.new()
-		dog.name = "Dog"
-		_pets_root().add_child(dog)
-	if dog.has_method("configure"):
-		dog.configure(player(), _pickups_root())
-	if dog.has_signal("pickup_assisted") and not dog.pickup_assisted.is_connected(_on_dog_pickup_assisted):
-		dog.pickup_assisted.connect(_on_dog_pickup_assisted)
-
-
-func _configure_xp_range_debug_circles() -> void:
-	_xp_range_debug_circles.configure(_vfx_root(), player(), _dog_pet())
-
-
-func _ensure_boss_controller() -> void:
-	_boss_controller.configure(_enemies_root(), player(), _damage_model, PAGE_HALF_EXTENTS)
-
-
-func _ensure_run_director() -> void:
-	var director := _run_root().get_node_or_null("RunDirector")
-	if director == null:
-		director = RunDirectorScript.new()
-		director.name = "RunDirector"
-		_run_root().add_child(director)
-	if director.has_method("configure"):
-		director.configure(_enemies_root(), player(), _content_factory, PAGE_HALF_EXTENTS)
-
-
-func _ensure_pagecraft_manager() -> void:
-	var manager := _pagecraft_root().get_node_or_null("PagecraftManager")
-	if manager == null:
-		manager = PagecraftManagerScript.new()
-		manager.name = "PagecraftManager"
-		_pagecraft_root().add_child(manager)
-	if manager.has_method("configure"):
-		manager.configure(_event_bus, _pagecraft_root(), _damage_model, _enemies_root(), _upgrade_state)
-
-
-func _ensure_draft_controller() -> void:
-	_draft_controller = _run_root().get_node_or_null("RunDraftController")
-	if _draft_controller == null:
-		_draft_controller = RunDraftControllerScript.new()
-		_draft_controller.name = "RunDraftController"
-		_run_root().add_child(_draft_controller)
-	if _draft_controller.has_method("configure"):
-		_draft_controller.configure(_event_bus, _modal_layer(), _level_up_screen(), _upgrade_state, _hud())
-
-
-func _ensure_menu_controller() -> void:
-	_menu_controller = _run_root().get_node_or_null("RunMenuController")
-	if _menu_controller == null:
-		_menu_controller = RunMenuControllerScript.new()
-		_menu_controller.name = "RunMenuController"
-		_run_root().add_child(_menu_controller)
-	if _menu_controller.has_method("configure"):
-		_menu_controller.configure(_modal_layer())
-	if _menu_controller.has_signal("start_requested") and not _menu_controller.start_requested.is_connected(_show_starter_weapon_select):
-		_menu_controller.start_requested.connect(_show_starter_weapon_select)
-	if _menu_controller.has_signal("starter_weapon_selected") and not _menu_controller.starter_weapon_selected.is_connected(_start_run_with_starter_weapon):
-		_menu_controller.starter_weapon_selected.connect(_start_run_with_starter_weapon)
-	if _menu_controller.has_signal("retry_requested") and not _menu_controller.retry_requested.is_connected(_show_starter_weapon_select):
-		_menu_controller.retry_requested.connect(_show_starter_weapon_select)
-	if _menu_controller.has_signal("main_menu_requested") and not _menu_controller.main_menu_requested.is_connected(_return_to_main_menu):
-		_menu_controller.main_menu_requested.connect(_return_to_main_menu)
-	if _menu_controller.has_signal("pause_requested") and not _menu_controller.pause_requested.is_connected(_show_pause_menu):
-		_menu_controller.pause_requested.connect(_show_pause_menu)
-	if _menu_controller.has_signal("resume_requested") and not _menu_controller.resume_requested.is_connected(_resume_from_pause):
-		_menu_controller.resume_requested.connect(_resume_from_pause)
-
-
-func _ensure_page_event_orchestrator() -> void:
-	_page_event_orchestrator.ensure(_run_root(), _hud(), player(), PAGE_HALF_EXTENTS)
-	if not _page_event_orchestrator.event_completed.is_connected(_on_page_event_completed):
-		_page_event_orchestrator.event_completed.connect(_on_page_event_completed)
-
-
-func _connect_player_dash(player_body: Node) -> void:
-	if player_body == null or not player_body.has_signal("dash_path_sampled"):
-		return
-	var callable := Callable(self, "_on_player_dash_path_sampled")
-	if not player_body.dash_path_sampled.is_connected(callable):
-		player_body.dash_path_sampled.connect(callable)
+	return _party.ranges.circle_count()
 
 
 func _on_player_dash_path_sampled(start_position: Vector3, end_position: Vector3) -> void:
-	var pagecraft := _pagecraft_manager()
-	if pagecraft != null and pagecraft.has_method("activate_path"):
-		pagecraft.activate_path(start_position, end_position)
-	var manager := _projectiles_root().get_node_or_null("WeaponManager")
-	if manager != null and manager.has_method("trigger_dash_payoffs"):
-		manager.trigger_dash_payoffs(start_position, end_position)
-
-
-func _ensure_health(owner: Node, entity_id: StringName, max_health: float, team_id: StringName) -> Node:
-	var health := owner.get_node_or_null("HealthComponent")
-	if health == null:
-		health = HealthComponentScript.new()
-		health.name = "HealthComponent"
-		owner.add_child(health)
-	if health.has_method("configure"):
-		health.configure(entity_id, max_health, team_id)
-	return health
+	_pagecraft.activate_path(start_position, end_position)
+	_weapons.trigger_dash_payoffs(start_position, end_position)
 
 
 func _on_entity_died(event: Dictionary) -> void:
@@ -638,7 +456,7 @@ func _on_entity_died(event: Dictionary) -> void:
 	var reward := 0
 	if owner != null and "reward_xp" in owner:
 		reward = owner.reward_xp
-	if not _return_enemy_to_pool(owner):
+	if _director == null or not _director.return_enemy(owner):
 		_show_enemy_death(owner)
 	_enemies_defeated += 1
 	_page_event_orchestrator.add_kill_progress(_event_position(event))
@@ -665,8 +483,7 @@ func _on_dog_pickup_assisted(amount: int, pickup_type: StringName, _world_positi
 
 
 func _on_page_event_completed(event: Dictionary) -> void:
-	if _draft_controller != null and _draft_controller.has_method("open_page_event_reward"):
-		_draft_controller.open_page_event_reward(event)
+	_draft_controller.open_page_event_reward(event)
 	_update_hud()
 
 
@@ -683,31 +500,30 @@ func _apply_upgrade_choice(choice_id: StringName) -> void:
 	_apply_player_upgrade_effects(upgrade_event)
 	_refresh_weapon_runtime_modifiers()
 	_run_ui.update_loadout(_loadout_context())
-	if _event_bus != null and _event_bus.has_method("emit_upgrade_applied"):
-		_event_bus.emit_upgrade_applied(upgrade_event)
+	_event_bus.emit_upgrade_applied(upgrade_event)
 	_update_hud()
 
 
 func _tick_contact_damage(delta: float) -> void:
 	_contact_damage_cooldown_remaining = maxf(0.0, _contact_damage_cooldown_remaining - delta)
-	if _contact_damage_cooldown_remaining > 0.0:
+	if _contact_damage_cooldown_remaining > 0.0 or not _party.health.is_alive():
 		return
-	var player_health := _player_health()
-	if player_health == null or not player_health.has_method("is_alive") or not player_health.is_alive():
+	for enemy in _registry.active_enemies():
+		if not _touching_player(enemy):
+			continue
+		_damage_model.apply_damage(_party.health, enemy.name, enemy.contact_damage, [&"contact"])
+		_contact_damage_cooldown_remaining = 0.7
+		_update_hud()
 		return
-	for enemy in _active_enemy_nodes():
-		if not enemy is Node3D or not enemy.visible:
-			continue
-		var enemy_health := enemy.get_node_or_null("HealthComponent")
-		if enemy_health == null or not enemy_health.has_method("is_alive") or not enemy_health.is_alive():
-			continue
-		if player().global_position.distance_to((enemy as Node3D).global_position) <= 0.85:
-			if not "contact_damage" in enemy:
-				continue
-			_damage_model.apply_damage(player_health, enemy.name, enemy.contact_damage, [&"contact"])
-			_contact_damage_cooldown_remaining = 0.7
-			_update_hud()
-			return
+
+
+func _touching_player(enemy: Node3D) -> bool:
+	if not enemy.visible or not "contact_damage" in enemy:
+		return false
+	var health := enemy.get_node_or_null("HealthComponent")
+	if health == null or not health.has_method("is_alive") or not health.is_alive():
+		return false
+	return player().global_position.distance_to(enemy.global_position) <= 0.85
 
 
 func _tick_dog_feedback(delta: float) -> void:
@@ -717,12 +533,6 @@ func _tick_dog_feedback(delta: float) -> void:
 	if _dog_feedback_remaining <= 0.0:
 		_dog_feedback_text = "Dog"
 		_update_hud()
-
-
-func _ensure_minimal_hud() -> void:
-	_run_ui.ensure_hud(_hud())
-	_run_ui.update_loadout(_loadout_context())
-	_update_hud()
 
 
 func _update_hud() -> void:
@@ -741,8 +551,8 @@ func _run_ui_context() -> Dictionary:
 		"page_event_state": _page_event_orchestrator.debug_state(),
 		"boss_state": _boss_controller.state(),
 		"dog_feedback_text": _dog_feedback_text,
-		"dog_tier": _dog_tier(),
-		"dash_recharge_percent": _dash_recharge_percent(),
+		"dog_tier": _party.dog.tier if _party.dog != null else 1,
+		"dash_recharge_percent": roundi(_party.player.dash_recharge_percent()) if _party.player != null else 100,
 		"xp_total": debug_xp_total(),
 		"enemies_defeated": _enemies_defeated,
 	}
@@ -768,65 +578,44 @@ func _show_enemy_death(owner: Node) -> void:
 
 
 func _spawn_xp_pickup(world_position: Vector3, amount: int) -> void:
-	if not _run_started or _run_ended:
-		return
-	_ensure_xp_pickup_pool()
-	var pool := _xp_pickup_pool()
-	if pool != null and pool.has_method("spawn_pickup"):
-		pool.spawn_pickup(world_position, amount)
-		return
-	var pickup := XpPickupScript.new()
-	pickup.name = "ColorMote_%d" % amount
-	pickup.position = Vector3(world_position.x, 0.28, world_position.z)
-	_pickups_root().add_child(pickup)
-	if pickup.has_method("configure"):
-		pickup.configure(amount, player())
-	if pickup.has_signal("collected") and not pickup.collected.is_connected(_on_xp_pickup_collected):
-		pickup.collected.connect(_on_xp_pickup_collected)
+	if _run_started and not _run_ended:
+		_xp_pool.spawn_pickup(world_position, amount)
 
 
 func _apply_player_upgrade_effects(upgrade_event: Dictionary) -> void:
 	var max_health_delta := float(upgrade_event.get("player_max_health_delta", 0.0))
-	if max_health_delta == 0.0:
-		return
-	var health := _player_health()
-	if health != null and health.has_method("add_max_health"):
-		health.add_max_health(max_health_delta, true)
+	if max_health_delta != 0.0:
+		_party.health.add_max_health(max_health_delta, true)
 
 
 func _refresh_weapon_runtime_modifiers() -> void:
 	_sync_player_health_ratio()
-	var manager := _projectiles_root().get_node_or_null("WeaponManager")
-	if manager != null and manager.has_method("refresh_runtime_modifiers"):
-		manager.refresh_runtime_modifiers()
+	_weapons.refresh_runtime_modifiers()
 
 
 func _sync_player_health_ratio() -> void:
-	var health := _player_health()
-	if health == null or not "current_health" in health or not "max_health" in health:
+	var health := _party.health
+	if health == null:
 		_upgrade_state.set_player_health_ratio(1.0)
 		return
-	_upgrade_state.set_player_health_ratio(float(health.current_health) / maxf(1.0, float(health.max_health)))
+	_upgrade_state.set_player_health_ratio(health.current_health / maxf(1.0, health.max_health))
 
 
 func _show_pause_menu() -> void:
 	if not _run_started or _run_ended or debug_draft_is_open():
 		return
-	if _menu_controller != null and _menu_controller.has_method("show_pause"):
-		_menu_controller.show_pause(_pause_summary_lines())
-	if get_tree() != null:
-		get_tree().paused = true
+	_menu_controller.show_pause(_pause_summary_lines())
+	get_tree().paused = true
 
 
 func _resume_from_pause() -> void:
-	if _menu_controller != null and _menu_controller.has_method("hide_all"):
-		_menu_controller.hide_all()
-	if get_tree() != null and _run_started and not _run_ended:
+	_menu_controller.hide_all()
+	if _run_started and not _run_ended:
 		get_tree().paused = false
 
 
 func _pause_menu_visible() -> bool:
-	return _menu_controller != null and _menu_controller.has_method("pause_screen_visible") and _menu_controller.pause_screen_visible()
+	return _menu_controller != null and _menu_controller.pause_screen_visible()
 
 
 func _pause_summary_lines() -> Array[String]:
@@ -843,38 +632,25 @@ func _end_run_from_player_death(event: Dictionary) -> void:
 		return
 	_run_ended = true
 	_run_started = false
-	if _draft_controller != null and _draft_controller.has_method("force_close"):
-		_draft_controller.force_close(true)
-	var director := _run_director()
-	if director != null and director.has_method("stop"):
-		director.stop()
-	if _menu_controller != null and _menu_controller.has_method("show_death_menu"):
-		_menu_controller.show_death_menu()
-	if _event_bus != null and _event_bus.has_method("emit_run_ended"):
-		_event_bus.emit_run_ended({
-			"reason": &"player_died",
-			"world_position": _event_position(event),
-		})
-	if get_tree() != null:
-		get_tree().paused = true
+	_draft_controller.force_close(true)
+	_director.stop()
+	_menu_controller.show_death_menu()
+	_event_bus.emit_run_ended({
+		"reason": &"player_died",
+		"world_position": _event_position(event),
+	})
+	get_tree().paused = true
 
 
 func _prepare_clean_run_state() -> void:
-	_clear_children(_players_root())
-	_clear_children(_pets_root())
-	_clear_children(_enemies_root())
-	var registry := _active_enemy_registry()
-	if registry != null and registry.has_method("clear"):
-		registry.clear()
-	_clear_children(_pickups_root())
-	var pickup_pool := _xp_pickup_pool()
-	if pickup_pool != null and pickup_pool.has_method("clear"):
-		pickup_pool.clear()
-	_clear_children(_projectiles_root())
-	_xp_range_debug_circles.clear()
-	var pagecraft := _pagecraft_manager()
-	if pagecraft != null and pagecraft.has_method("debug_clear_marks"):
-		pagecraft.debug_clear_marks()
+	_party.reset(_shell)
+	_clear_children(_shell.enemies)
+	_registry.clear()
+	_clear_children(_shell.pickups)
+	_xp_pool.clear()
+	_clear_children(_shell.projectiles)
+	_weapons = null
+	_pagecraft.debug_clear_marks()
 	_contact_damage_cooldown_remaining = 0.0
 	_level_tracker.reset()
 	_upgrade_state.reset()
@@ -882,183 +658,30 @@ func _prepare_clean_run_state() -> void:
 	_dog_feedback_text = "Dog"
 	_dog_feedback_remaining = 0.0
 	_page_event_orchestrator.reset()
-	var director := _run_director()
-	if director != null and director.has_method("reset"):
-		director.reset()
-	_camera_controller.clear_follow(_camera_rig())
+	if _director != null:
+		_director.reset()
 
 
 func _clear_children(root: Node) -> void:
-	if root == null:
-		return
 	for child in root.get_children():
 		root.remove_child(child)
 		child.queue_free()
 
 
-func _return_enemy_to_pool(owner: Node) -> bool:
-	var director := _run_director()
-	if director == null or not director.has_method("return_enemy"):
-		return false
-	return bool(director.return_enemy(owner))
-
-
 func _return_to_main_menu() -> void:
 	_run_started = false
 	_run_ended = false
-	if get_tree() != null:
-		get_tree().paused = false
-	var director := _run_director()
-	if director != null and director.has_method("stop"):
-		director.stop()
+	get_tree().paused = false
+	if _director != null:
+		_director.stop()
 	_prepare_clean_run_state()
 	_run_ui.set_hud_visible(false)
-	if _menu_controller != null and _menu_controller.has_method("show_start_menu"):
-		_menu_controller.show_start_menu()
-
-
-func _check_vertical_slice_end() -> void:
-	pass
-
-
-func _show_victory_summary() -> void:
-	if _run_ended:
-		return
-	_run_ended = true
-	_run_started = false
-	var director := _run_director()
-	if director != null and director.has_method("stop"):
-		director.stop()
-	if _draft_controller != null and _draft_controller.has_method("force_close"):
-		_draft_controller.force_close(true)
-	if _event_bus != null and _event_bus.has_method("emit_run_ended"):
-		_event_bus.emit_run_ended({
-			"reason": &"vertical_slice_complete",
-			"world_position": Vector3.ZERO,
-		})
-	var context := _run_ui_context()
-	context.merge(_loadout_context())
-	var summary_lines := _run_ui.summary_lines(context)
-	if _menu_controller != null and _menu_controller.has_method("show_summary"):
-		_menu_controller.show_summary(summary_lines)
-	if get_tree() != null:
-		get_tree().paused = true
-
-
-func _dash_recharge_percent() -> int:
-	var current_player := player()
-	if current_player != null and current_player.has_method("dash_recharge_percent"):
-		return roundi(float(current_player.dash_recharge_percent()))
-	return 100
+	_menu_controller.show_start_menu()
 
 
 func _event_position(event: Dictionary) -> Vector3:
 	return event.get("world_position", Vector3.ZERO)
 
 
-func _run_root() -> Node3D:
-	return get_parent() as Node3D
-
-
-func _players_root() -> Node3D:
-	return _run_root().get_node("Actors/Players") as Node3D
-
-
-func _player_health() -> Node:
-	var player_node := player()
-	if player_node == null:
-		return null
-	return player_node.get_node_or_null("HealthComponent")
-
-
-func _enemies_root() -> Node3D:
-	return _run_root().get_node("Actors/Enemies") as Node3D
-
-
-func _pets_root() -> Node3D:
-	return _run_root().get_node("Actors/Pets") as Node3D
-
-
-func _dog_pet() -> Node:
-	return _pets_root().get_node_or_null("Dog")
-
-
-func _projectiles_root() -> Node3D:
-	return _run_root().get_node("Projectiles") as Node3D
-
-
-func _camera() -> Camera3D:
-	return _camera_rig().get_node("Camera3D") as Camera3D
-
-
-func _camera_rig() -> Node3D:
-	return _run_root().get_node("CameraRig") as Node3D
-
-
-func _damage_numbers_root() -> Node3D:
-	return _run_root().get_node("DamageNumbers") as Node3D
-
-
-func _vfx_root() -> Node3D:
-	return _run_root().get_node("VFX") as Node3D
-
-
-func _pickups_root() -> Node3D:
-	return _run_root().get_node("Pickups") as Node3D
-
-
-func _hud() -> Control:
-	return get_parent().get_parent().get_node("UI/HUD") as Control
-
-
-func _modal_layer() -> Control:
-	return get_parent().get_parent().get_node("UI/ModalLayer") as Control
-
-
-func _level_up_screen() -> Control:
-	return get_parent().get_parent().get_node("UI/ModalLayer/LevelUpScreen") as Control
-
-
-func _pagecraft_root() -> Node3D:
-	return _run_root().get_node("Pagecraft") as Node3D
-
-
-func _pagecraft_manager() -> Node:
-	return _pagecraft_root().get_node_or_null("PagecraftManager")
-
-
-func _run_director() -> Node:
-	return _run_root().get_node_or_null("RunDirector")
-
-
-func _active_enemy_registry() -> Node:
-	return _run_root().get_node_or_null("ActiveEnemyRegistry")
-
-
-func _xp_pickup_pool() -> Node:
-	return _run_root().get_node_or_null("XpPickupPool")
-
-
-func _active_enemy_nodes() -> Array[Node3D]:
-	var registry := _active_enemy_registry()
-	if registry != null and registry.has_method("active_enemies"):
-		return registry.active_enemies()
-	var enemies: Array[Node3D] = []
-	for child in _enemies_root().get_children():
-		if child is Node3D:
-			enemies.append(child)
-	return enemies
-
-
 func _run_time_seconds() -> float:
-	var director := _run_director()
-	if director != null and director.has_method("debug_run_time"):
-		return director.debug_run_time()
-	return 0.0
-
-
-func _dog_tier() -> int:
-	var dog := _dog_pet()
-	if dog != null and "tier" in dog:
-		return int(dog.tier)
-	return 1
+	return _director.debug_run_time() if _director != null else 0.0

@@ -87,11 +87,13 @@ const DUPLICATE_SCOPES := [
 @export var show_debug_overlay_on_boot := false
 @export_range(500, 10000, 100) var startup_handoff_timeout_ms := 2000
 
-var _shell_ready_emitted := false
+## Deferred consumers can use the same stable roots after shell_ready has fired.
+var boot_refs: ShellRefsScript
 
 
 func _ready() -> void:
 	if not boot_validation_enabled:
+		boot_refs = _build_shell_refs(get_parent())
 		return
 
 	var result = validate_shell(get_parent())
@@ -381,11 +383,11 @@ func _path_has_allowed_prefix(path: String) -> bool:
 
 
 func _emit_shell_ready_once(shell_refs) -> void:
-	if _shell_ready_emitted:
+	if boot_refs != null:
 		push_error("BOOT_SHELL_DUPLICATE_HANDOFF: shell_ready already emitted.")
 		return
-	_shell_ready_emitted = true
-	shell_ready.emit(shell_refs)
+	boot_refs = shell_refs
+	shell_ready.emit(boot_refs)
 
 
 func _report_boot_failure(result) -> void:

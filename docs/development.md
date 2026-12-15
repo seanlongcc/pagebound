@@ -4,11 +4,11 @@ Use **Godot 4.6.2** with GDScript. Open [project.godot](../project.godot) and ru
 
 ## Find the moving parts
 
-[Main.tscn](../Main.tscn) owns the node tree. [GameBootstrap](../src/shell/game_bootstrap.gd) validates it. [FirstPlayableRuntime](../src/runtime/first_playable_runtime.gd) under `RunRoot` connects services and resets the run. The HUD and modals live under `UI`.
+[Main.tscn](../Main.tscn) owns the node tree. [GameBootstrap](../src/shell/game_bootstrap.gd) validates it and keeps the [scene references](../src/shell/shell_refs.gd) in `boot_refs`. [FirstPlayableRuntime](../src/runtime/first_playable_runtime.gd) connects services once. [RunParty](../src/runtime/run_party.gd) recreates the player and Dog and retargets the camera for each run. The HUD and modals live under `UI`.
 
 | Change | Look here first | Smoke check prefix |
 | --- | --- | --- |
-| Start, retry, pause | [Menu](../src/runtime/run_menu_controller.gd), [starter selection](../src/runtime/starter_weapon_selection.gd) | `starter_weapon_select`, `pause_menu`, `player_death_flow` |
+| Start, retry, pause | [Menu](../src/runtime/run_menu_controller.gd), [starter selection](../src/runtime/starter_weapon_selection.gd) | `run_lifecycle`, `starter_weapon_select`, `pause_menu`, `player_death_flow` |
 | Movement and view | [Bindings](../src/input/input_actions.gd), [player](../src/player/player_controller.gd), [camera setup](../src/runtime/first_playable_camera_controller.gd) | `player_movement`, `camera_readability`, `page_bounds` |
 | Balance or new data | [Resources](../data/), [content factory](../src/data/prototype_content_factory.gd), [schemas](../src/data/schema_registry.gd) | `schema`, `weapon_base_stats`, `prototype_weapon_pool_gdd_guard` |
 | Spawns and queries | [Director](../src/runtime/run_director.gd), [registry](../src/runtime/active_enemy_registry.gd), [enemy pool](../src/enemies/enemy_pool.gd) | `director_time_bands`, `active_enemy_registry`, `enemy_pool` |
