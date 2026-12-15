@@ -39,6 +39,7 @@ var _starter_weapon_selection := StarterWeaponSelectionScript.new()
 var _event_bus: RuntimeEventBusScript
 var _registry: ActiveEnemyRegistryScript
 var _xp_pool: XpPickupPoolScript
+var _damage_numbers: DamageNumberManagerScript
 var _pagecraft: PagecraftManagerScript
 var _director: RunDirectorScript
 var _weapons: AutoWeaponManagerScript
@@ -99,8 +100,8 @@ func _bind_services() -> void:
 	_xp_pool = _mount(_shell.run_root, "XpPickupPool", XpPickupPoolScript)
 	_xp_pool.configure(_shell.pickups, null)
 	_xp_pool.collected.connect(_on_xp_pickup_collected)
-	var numbers: DamageNumberManagerScript = _mount(_shell.damage_numbers, "DamageNumberManager", DamageNumberManagerScript)
-	numbers.configure(_event_bus, _shell.damage_numbers)
+	_damage_numbers = _mount(_shell.damage_numbers, "DamageNumberManager", DamageNumberManagerScript)
+	_damage_numbers.configure(_event_bus, _shell.damage_numbers)
 	_pagecraft = _mount(_shell.pagecraft, "PagecraftManager", PagecraftManagerScript)
 	_pagecraft.configure(_event_bus, _shell.pagecraft, _damage_model, _shell.enemies, _upgrade_state)
 
@@ -643,11 +644,13 @@ func _end_run_from_player_death(event: Dictionary) -> void:
 
 
 func _prepare_clean_run_state() -> void:
+	_draft_controller.force_close(true)
 	_party.reset(_shell)
 	_clear_children(_shell.enemies)
 	_registry.clear()
 	_clear_children(_shell.pickups)
 	_xp_pool.clear()
+	_damage_numbers.clear_active()
 	_clear_children(_shell.projectiles)
 	_weapons = null
 	_pagecraft.debug_clear_marks()

@@ -52,20 +52,44 @@ func _check_restarts(shell) -> void:
 		_check(shell.run_root.get_node("XpPickupPool") == pool, "pickup pool must survive retries")
 		await _check_single_pickup(runtime)
 		last_well = _check_event_origin(shell.run_root, runtime, last_well)
-		var old_player: Node = runtime.player()
-		var old_pet: Node = shell.pets.get_node("Dog")
-		var old_weapons: Node = shell.projectiles.get_node("WeaponManager")
-		if attempt == 1:
-			runtime.debug_return_to_main_menu()
-			_check(runtime.player() == null and not shell.hud.visible, "menu must clear the run")
-			runtime.debug_start_run()
-		else:
-			runtime.debug_retry_run()
-		_check(runtime.debug_xp_total() == 0, "new runs start without XP")
-		_check(runtime.player() != old_player, "new runs need a new player")
-		await process_frame
-		for actor in [old_player, old_pet, old_weapons]:
-			_check(not is_instance_valid(actor), "previous actors must be released")
+		await _restart(shell, runtime, attempt == 1)
+	await _check_fresh_draft(runtime)
+
+
+func _restart(shell, runtime: Node, via_menu: bool) -> void:
+	var old_player: Node = runtime.player()
+	var old_pet: Node = shell.pets.get_node("Dog")
+	var old_weapons: Node = shell.projectiles.get_node("WeaponManager")
+	await _collect_for_draft(runtime, 100)
+	_check(runtime.debug_run_level() == 3, "the interrupted run needs two drafts")
+	if via_menu:
+		runtime.debug_return_to_main_menu()
+		_check(runtime.player() == null and not shell.hud.visible, "menu must clear the run")
+		_check(not runtime.debug_draft_is_open(), "menu must dismiss the current draft")
+		runtime.debug_start_run()
+	else:
+		runtime.debug_retry_run()
+	_check(not runtime.debug_draft_is_open() and not paused, "old drafts must not intercept controls")
+	_check(runtime.debug_draft_choice_count() == 0, "new runs must not inherit choices")
+	_check(runtime.debug_xp_total() == 0, "new runs start without XP")
+	_check(runtime.player() != old_player, "new runs need a new player")
+	await process_frame
+	for actor in [old_player, old_pet, old_weapons]:
+		_check(not is_instance_valid(actor), "previous actors must be released")
+
+
+func _collect_for_draft(runtime: Node, amount: int) -> void:
+	runtime.debug_spawn_xp_pickup(runtime.player().global_position, amount)
+	for frame in 3:
+		await physics_frame
+	_check(runtime.debug_draft_is_open() and paused, "level up must open a draft and pause")
+
+
+func _check_fresh_draft(runtime: Node) -> void:
+	await _collect_for_draft(runtime, 25)
+	runtime.debug_accept_focused_draft_choice()
+	_check(not runtime.debug_draft_is_open() and not paused, "only the new level can grant a choice")
+	paused = false
 
 
 func _check_event_origin(run_root: Node, runtime: Node, last_well: Vector3) -> Vector3:

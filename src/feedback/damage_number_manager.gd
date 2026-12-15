@@ -24,6 +24,12 @@ func configure(event_bus: Node, numbers_root: Node) -> void:
 			_event_bus.damage_resolved.connect(_on_damage_resolved)
 
 
+## Retire hits from the previous run. Ordinary pause leaves them in place.
+func clear_active() -> void:
+	if _pool != null:
+		_pool.return_all()
+
+
 ## Returns active damage number count for smoke/debug checks.
 func debug_active_count() -> int:
 	if _pool == null:
@@ -83,8 +89,6 @@ func _on_damage_resolved(event: Dictionary) -> void:
 
 
 func _on_visual_expired(visual: Node) -> void:
-	if visual != null and visual.has_method("reset_for_pool"):
-		visual.reset_for_pool()
 	if _pool != null:
 		_pool.return_instance(visual)
 
