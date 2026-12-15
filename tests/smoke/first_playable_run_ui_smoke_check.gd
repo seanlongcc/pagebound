@@ -9,7 +9,6 @@ func _initialize() -> void:
 	var hud := Control.new()
 	helper.ensure_hud(hud)
 
-	var label := hud.get_node_or_null("FirstPlayableHudLabel") as Label
 	_assert_true(hud.get_node_or_null("PartyReserve") == null or not (hud.get_node_or_null("PartyReserve") as Control).visible, "solo HUD must not show top-left multiplayer placeholders", failures)
 	_assert_true(hud.get_node_or_null("RunTimer") != null, "HUD must create top-middle run timer", failures)
 	_assert_true(hud.get_node_or_null("TopRightBanner") != null, "HUD must create exclusive top-right banner", failures)
@@ -28,19 +27,6 @@ func _initialize() -> void:
 		"current_level_xp": 1,
 		"xp_threshold": 6,
 		"run_time_seconds": 125.0,
-		"waxlight_damage": 14.5,
-		"waxlight_cooldown_seconds": 0.75,
-		"waxlight_duration_seconds": 2.5,
-		"waxlight_cap": 5,
-		"waxlight_unactivated_count": 2,
-		"waxlight_active_count": 1,
-		"director_spawn_rate": 1.2,
-		"director_band": &"test_band",
-		"enemy_budget": 9,
-		"spawned_count": 12,
-		"active_enemy_count": 4,
-		"safety_enemy_cap": 16,
-		"page_event_line": "Event: Fill the Color Well (Active) 2/5",
 		"page_event_state": {
 			"id": &"fill_color_well",
 			"active": true,
@@ -69,6 +55,9 @@ func _initialize() -> void:
 	}
 
 	helper.update_hud(context)
+	_check_meter(hud, "HPProgress", 4.2, failures)
+	_check_meter(hud, "DashProgress", 42.0, failures)
+	_check_meter(hud, "XPProgress", 17.0, failures)
 	var hud_text := _visible_text(hud)
 	_assert_true(hud_text.contains("HP 42/1000"), "HUD must show rounded HP in readable chip", failures)
 	_assert_true(hud_text.contains("02:05"), "HUD must show top-middle run timer", failures)
@@ -106,8 +95,30 @@ func _initialize() -> void:
 	no_passive_context["passive_ids"] = []
 	_assert_true(helper.summary_lines(no_passive_context)[6] == "Passives: none", "summary must show none when no passives owned", failures)
 
-	hud.queue_free()
+	_check_hud_rebind(helper, hud, context, failures)
+	hud.free()
 	_finish(failures)
+
+
+func _check_meter(hud: Control, meter_name: String, expected: float, failures: Array[String]) -> void:
+	var bar := hud.find_child(meter_name, true, false) as ProgressBar
+	_assert_true(bar != null and is_equal_approx(bar.value, expected), "%s must read %s%%" % [meter_name, expected], failures)
+
+
+func _check_hud_rebind(helper, old_hud: Control, context: Dictionary, failures: Array[String]) -> void:
+	var replacement := Control.new()
+	var next := context.duplicate(true)
+	next["player_health"] = 910.0
+	next["weapon_ids"] = [&"star_sticker_swarm"]
+	helper.ensure_hud(replacement)
+	helper.ensure_hud(replacement)
+	helper.update_hud(next)
+	_check_meter(replacement, "HPProgress", 91.0, failures)
+	_check_meter(old_hud, "HPProgress", 4.2, failures)
+	_assert_true(_visible_text(replacement).contains("HP 910/1000"), "new HUD must receive updates", failures)
+	_assert_true(_visible_text(old_hud).contains("HP 42/1000"), "old HUD must keep its last state", failures)
+	_assert_true(replacement.get_node("LoadoutBook/WeaponSlots/Slot2").text == "Empty", "unused slots must reset", failures)
+	replacement.free()
 
 
 func _named_children(node: Node) -> Array[Node]:

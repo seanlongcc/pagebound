@@ -682,6 +682,7 @@ func _apply_upgrade_choice(choice_id: StringName) -> void:
 		return
 	_apply_player_upgrade_effects(upgrade_event)
 	_refresh_weapon_runtime_modifiers()
+	_run_ui.update_loadout(_loadout_context())
 	if _event_bus != null and _event_bus.has_method("emit_upgrade_applied"):
 		_event_bus.emit_upgrade_applied(upgrade_event)
 	_update_hud()
@@ -720,12 +721,13 @@ func _tick_dog_feedback(delta: float) -> void:
 
 func _ensure_minimal_hud() -> void:
 	_run_ui.ensure_hud(_hud())
+	_run_ui.update_loadout(_loadout_context())
 	_update_hud()
 
 
 func _update_hud() -> void:
 	_sync_player_health_ratio()
-	_run_ui.update_hud(_run_ui_context())
+	_run_ui.update_status(_run_ui_context())
 
 
 func _run_ui_context() -> Dictionary:
@@ -736,31 +738,22 @@ func _run_ui_context() -> Dictionary:
 		"current_level_xp": debug_current_level_xp(),
 		"xp_threshold": debug_xp_threshold(),
 		"run_time_seconds": _run_time_seconds(),
-		"waxlight_damage": _waxlight_damage_value(),
-		"waxlight_cooldown_seconds": _waxlight_cooldown_value(),
-		"waxlight_duration_seconds": _waxlight_duration_value(),
-		"waxlight_cap": _waxlight_cap_value(),
-		"waxlight_unactivated_count": _waxlight_unactivated_count(),
-		"waxlight_active_count": _waxlight_active_count(),
-		"director_spawn_rate": _director_spawn_rate(),
-		"director_band": _director_band(),
-		"enemy_budget": _enemy_budget(),
-		"spawned_count": _spawned_count(),
-		"active_enemy_count": _active_enemy_count(),
-		"safety_enemy_cap": _safety_enemy_cap(),
-		"page_event_line": _page_event_orchestrator.hud_line(),
 		"page_event_state": _page_event_orchestrator.debug_state(),
 		"boss_state": _boss_controller.state(),
-		"weapon_ids": debug_owned_weapon_ids(),
-		"passive_ids": debug_owned_passive_ids(),
-		"weapon_levels": _upgrade_state.weapon_levels(),
-		"passive_levels": _upgrade_state.passive_levels(),
-		"weapon_applied_upgrades": _upgrade_state.weapon_applied_upgrades(),
 		"dog_feedback_text": _dog_feedback_text,
 		"dog_tier": _dog_tier(),
 		"dash_recharge_percent": _dash_recharge_percent(),
 		"xp_total": debug_xp_total(),
 		"enemies_defeated": _enemies_defeated,
+	}
+
+
+func _loadout_context() -> Dictionary:
+	return {
+		"weapon_ids": debug_owned_weapon_ids(),
+		"passive_ids": debug_owned_passive_ids(),
+		"weapon_levels": _upgrade_state.weapon_levels(),
+		"passive_levels": _upgrade_state.passive_levels(),
 	}
 
 
@@ -838,6 +831,8 @@ func _pause_menu_visible() -> bool:
 
 func _pause_summary_lines() -> Array[String]:
 	var context := _run_ui_context()
+	context.merge(_loadout_context())
+	context["weapon_applied_upgrades"] = _upgrade_state.weapon_applied_upgrades()
 	context["run_ui"] = _run_ui
 	context["content_factory"] = _content_factory
 	return RunPauseSummaryBuilderScript.lines(context)
@@ -941,74 +936,13 @@ func _show_victory_summary() -> void:
 			"reason": &"vertical_slice_complete",
 			"world_position": Vector3.ZERO,
 		})
-	var summary_lines := _run_ui.summary_lines(_run_ui_context())
+	var context := _run_ui_context()
+	context.merge(_loadout_context())
+	var summary_lines := _run_ui.summary_lines(context)
 	if _menu_controller != null and _menu_controller.has_method("show_summary"):
 		_menu_controller.show_summary(summary_lines)
 	if get_tree() != null:
 		get_tree().paused = true
-
-
-func _waxlight_damage_value() -> float:
-	var manager := _projectiles_root().get_node_or_null("WeaponManager")
-	if manager != null and manager.has_method("debug_weapon_damage"):
-		return manager.debug_weapon_damage(&"waxlight_comet")
-	return _content_factory.waxlight_comet_weapon().base_damage
-
-
-func _waxlight_cooldown_value() -> float:
-	var manager := _projectiles_root().get_node_or_null("WeaponManager")
-	if manager != null and manager.has_method("debug_cooldown_seconds"):
-		return manager.debug_cooldown_seconds()
-	return _content_factory.waxlight_comet_weapon().base_cooldown_seconds
-
-
-func _waxlight_duration_value() -> float:
-	var pagecraft := _pagecraft_manager()
-	if pagecraft != null and pagecraft.has_method("debug_activation_duration_seconds"):
-		return pagecraft.debug_activation_duration_seconds()
-	return 0.0
-
-
-func _waxlight_cap_value() -> int:
-	var pagecraft := _pagecraft_manager()
-	if pagecraft != null and pagecraft.has_method("debug_unactivated_mark_cap"):
-		return pagecraft.debug_unactivated_mark_cap()
-	return 0
-
-
-func _waxlight_unactivated_count() -> int:
-	var pagecraft := _pagecraft_manager()
-	if pagecraft != null and pagecraft.has_method("debug_unactivated_mark_count"):
-		return pagecraft.debug_unactivated_mark_count()
-	return 0
-
-
-func _waxlight_active_count() -> int:
-	var pagecraft := _pagecraft_manager()
-	if pagecraft != null and pagecraft.has_method("debug_active_mark_count"):
-		return pagecraft.debug_active_mark_count()
-	return 0
-
-
-func _director_spawn_rate() -> float:
-	var director := _run_director()
-	if director != null and director.has_method("debug_spawn_rate_per_second"):
-		return director.debug_spawn_rate_per_second()
-	return 0.0
-
-
-func _director_band() -> StringName:
-	var director := _run_director()
-	if director != null and director.has_method("debug_current_time_band_id"):
-		return director.debug_current_time_band_id()
-	return &"idle"
-
-
-func _safety_enemy_cap() -> int:
-	var director := _run_director()
-	if director != null and director.has_method("debug_safety_enemy_cap"):
-		return director.debug_safety_enemy_cap()
-	return 0
 
 
 func _dash_recharge_percent() -> int:
@@ -1114,27 +1048,6 @@ func _active_enemy_nodes() -> Array[Node3D]:
 		if child is Node3D:
 			enemies.append(child)
 	return enemies
-
-
-func _active_enemy_count() -> int:
-	var director := _run_director()
-	if director != null and director.has_method("debug_active_enemy_count"):
-		return director.debug_active_enemy_count()
-	return 0
-
-
-func _enemy_budget() -> int:
-	var director := _run_director()
-	if director != null and director.has_method("debug_active_budget"):
-		return director.debug_active_budget()
-	return 0
-
-
-func _spawned_count() -> int:
-	var director := _run_director()
-	if director != null and director.has_method("debug_spawned_count"):
-		return director.debug_spawned_count()
-	return 0
 
 
 func _run_time_seconds() -> float:

@@ -17,7 +17,7 @@ Use **Godot 4.6.2** with GDScript. Open [project.godot](../project.godot) and ru
 | XP and fetches | [Mote pool](../src/pickups/xp_pickup_pool.gd), [Dog](../src/runtime/dog_support_pet.gd), [level tracker](../src/runtime/run_level_tracker.gd) | `xp_pickup_pool`, `dog_support_pet`, `run_level` |
 | Card selection and effects | [Picker](../src/runtime/draft_choice_picker.gd), [upgrade pool](../src/runtime/weapon_upgrade_pool.gd), [run stats](../src/runtime/run_upgrade_state.gd) | `draft_rarity_weights`, `upgrade_effects`, `overflow_crumb` |
 | Events and encounters | [Color Well](../src/runtime/page_event_controller.gd), [Echo](../src/runtime/crownless_echo_controller.gd) | `color_well_page_event`, `crownless_echo` |
-| Presentation | [HUD](../src/runtime/first_playable_run_ui.gd), [draft UI](../src/runtime/run_draft_controller.gd) | `hud_counters`, `draft_layout_scaling` |
+| Presentation | [HUD](../src/runtime/first_playable_run_ui.gd), [control references](../src/runtime/run_hud_controls.gd), [draft UI](../src/runtime/run_draft_controller.gd) | `hud_counters`, `first_playable_run_ui`, `draft_layout_scaling` |
 
 ## Change a rule once
 
@@ -25,6 +25,7 @@ Use **Godot 4.6.2** with GDScript. Open [project.godot](../project.godot) and ru
 - Route hits through `DamageModel.apply_damage()`. Health changes once, then the bus emits `damage_resolved` and, on a kill, `entity_died`. Use the event's world position for drops and objectives. A pooled node can represent another enemy by the next frame.
 - Death drops XP. Collection credits it. The tracker carries surplus into the next level. Drafts pause play and queue additional level gains. Check the resulting stats after selection and after retry.
 - Use `debug_presented_count()` to check damage feedback. The pool preallocates 16 labels before the first hit. Check `debug_active_count()` for stale numbers on retry.
+- The HUD binds its controls on setup. Health and progress update during play. Refresh equipment when the run starts or the build changes. Keep diagnostic counts in the [profiler](../src/runtime/performance_profile_snapshot.gd).
 - Keep the runtime focused on wiring. Put a new rule in the owning script above. If a node moves, check shell validation, scene paths and tests together.
 
 ## Run checks
