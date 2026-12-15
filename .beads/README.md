@@ -5,7 +5,7 @@ Run [Beads](https://github.com/steveyegge/beads) from the repository root. On Wi
 | Goal | Command |
 | --- | --- |
 | See current project instructions | `bd prime` |
-| Pick an available task | `bd ready --exclude-type epic --limit 100` |
+| See ready work, including parent epics | `bd ready --limit 100` |
 | Find dependencies | `bd blocked` |
 | See all open work, including epics | `bd list --status=open --limit 0` |
 | Review and claim an issue | `bd show <id>` then `bd update <id> --claim` |
