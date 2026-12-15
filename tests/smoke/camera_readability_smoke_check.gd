@@ -23,40 +23,48 @@ func _initialize() -> void:
 	var camera := root.get_node_or_null("RunRoot/CameraRig/Camera3D") as Camera3D
 	var page_ground := root.get_node_or_null("RunRoot/LevelRoot/PageGround") as MeshInstance3D
 	var enemy := _first_enemy(root)
+	var weapons := root.get_node_or_null("RunRoot/Projectiles/WeaponManager")
 
 	_assert_true(player != null, "player must exist for readability framing", failures)
 	_assert_true(camera_rig != null, "camera rig must exist", failures)
 	_assert_true(camera != null and camera.current, "camera must be current", failures)
 	_assert_true(page_ground != null, "page ground must exist", failures)
 	_assert_true(enemy != null, "nearby enemy must exist for readability framing", failures)
+	_assert_true(weapons != null, "weapon manager must exist to isolate camera checks", failures)
+	if not failures.is_empty():
+		root.queue_free()
+		_finish(failures)
+		return
 
-	if camera != null:
-		var pitch_degrees := _camera_pitch_degrees(camera)
-		_assert_true(pitch_degrees >= 60.0 and pitch_degrees <= 70.0, "camera pitch must be more top-down but not flat 2D", failures)
-		_assert_true(camera.position.y >= 7.5, "camera height must support top-down page readability", failures)
-		_assert_true(camera.fov >= 56.0 and camera.fov <= 62.0, "camera FOV must preserve page readability after angle tune", failures)
+	var pitch_degrees := _camera_pitch_degrees(camera)
+	_assert_true(pitch_degrees >= 60.0 and pitch_degrees <= 70.0, "camera pitch must be more top-down but not flat 2D", failures)
+	_assert_true(camera.position.y >= 7.5, "camera height must support top-down page readability", failures)
+	_assert_true(camera.fov >= 56.0 and camera.fov <= 62.0, "camera FOV must preserve page readability after angle tune", failures)
 
-	if player != null and enemy != null:
-		enemy.global_position = player.global_position + Vector3.RIGHT
-		await _settle_camera()
-		_assert_frame(camera, player.global_position, "camera must frame player at page center", failures)
-		_assert_frame(camera, page_ground.global_position, "camera must frame page center", failures)
-		_assert_frame(camera, enemy.global_position, "camera must frame nearby enemy at page center", failures)
+	# Keep the framing target in place while the camera settles. A kill would
+	# let the director recycle this same node at a distant spawn point.
+	weapons.set_physics_process(false)
+	enemy.set_physics_process(false)
+	enemy.global_position = player.global_position + Vector3.RIGHT
+	await _settle_camera()
+	_assert_frame(camera, player.global_position, "camera must frame player at page center", failures)
+	_assert_frame(camera, page_ground.global_position, "camera must frame page center", failures)
+	_assert_frame(camera, enemy.global_position, "camera must frame nearby enemy at page center", failures)
 
-	var edge_positions := [
+	var nearby_positions := [
 		Vector3(7.2, 0.0, 4.2),
 		Vector3(-7.2, 0.0, -4.2),
 	]
-	for edge_position in edge_positions:
-		if player != null:
-			player.global_position = edge_position
-		if enemy != null:
-			enemy.global_position = edge_position + Vector3(-0.8, 0.0, 0.0)
+	var bounds := page_ground.get_aabb()
+	for point in nearby_positions + [bounds.end, bounds.position]:
+		var target := page_ground.to_global(point)
+		player.global_position = target
+		enemy.global_position = target.move_toward(page_ground.global_position, 0.8)
 		await _settle_camera()
-		_assert_frame(camera, edge_position, "camera must frame player at finite page edge %s" % edge_position, failures)
-		_assert_frame(camera, page_ground.global_position, "camera must keep page center readable from edge %s" % edge_position, failures)
-		if enemy != null:
-			_assert_frame(camera, enemy.global_position, "camera must frame nearby enemy at edge %s" % edge_position, failures)
+		_assert_frame(camera, player.global_position, "camera must frame player at %s" % target, failures)
+		_assert_frame(camera, enemy.global_position, "camera must frame nearby enemy at %s" % target, failures)
+		if point in nearby_positions:
+			_assert_frame(camera, page_ground.global_position, "camera must keep page center readable from %s" % target, failures)
 
 	root.queue_free()
 	await process_frame

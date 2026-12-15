@@ -1,14 +1,17 @@
 class_name FirstPlayableRunUi
 extends RefCounted
 
+const RunHudControlsScript := preload("res://src/runtime/run_hud_controls.gd")
 const SLOT_COUNT := 5
 
 var _hud: Control
+var _controls: RunHudControlsScript
 
 
 ## Ensures the first-polished HUD control tree exists under the supplied HUD root.
 func ensure_hud(hud: Control) -> void:
 	_hud = hud
+	_controls = null
 	if _hud == null:
 		return
 	_hud.visible = true
@@ -25,6 +28,7 @@ func ensure_hud(hud: Control) -> void:
 	_ensure_bottom_xp_bar()
 	_ensure_level_badge()
 	_ensure_pet_badge()
+	_controls = RunHudControlsScript.new(_hud)
 
 
 ## Shows or hides the HUD root if it has been configured.
@@ -35,7 +39,13 @@ func set_hud_visible(visible: bool) -> void:
 
 ## Updates the HUD controls from runtime-provided display context.
 func update_hud(context: Dictionary) -> void:
-	if _hud == null:
+	update_status(context)
+	update_loadout(context)
+
+
+## Health, progress and encounter state can change each physics frame.
+func update_status(context: Dictionary) -> void:
+	if _controls == null:
 		return
 	_update_hp(context)
 	_update_dash(context)
@@ -46,7 +56,6 @@ func update_hud(context: Dictionary) -> void:
 	_update_xp(context)
 	_update_level(context)
 	_update_pet(context)
-	_update_loadout(context)
 
 
 ## Builds the fixed vertical-slice victory summary lines.
@@ -377,142 +386,106 @@ func _add_slot_row(parent: Node, row_name: String) -> void:
 func _update_hp(context: Dictionary) -> void:
 	var current := roundi(float(context.get("player_health", 0.0)))
 	var max_value := maxi(1, roundi(float(context.get("player_max_health", 0.0))))
-	(label("HPLabel")).text = "HP %d/%d" % [current, max_value]
-	var bar := _hud.get_node_or_null("HPChip/HPProgress") as ProgressBar
-	if bar != null:
-		bar.value = clampf(float(current) / float(max_value) * 100.0, 0.0, 100.0)
+	_controls.health_text.text = "HP %d/%d" % [current, max_value]
+	_controls.health_bar.value = clampf(float(current) / float(max_value) * 100.0, 0.0, 100.0)
 
 
 func _update_dash(context: Dictionary) -> void:
 	var percent := clampi(int(context.get("dash_recharge_percent", 100)), 0, 100)
-	var dash_label := label("DashLabel")
-	if dash_label != null:
-		dash_label.text = "Dash %d%%" % percent
-	var dash_bar := _find_named(_hud, "DashProgress") as ProgressBar
-	if dash_bar != null:
-		dash_bar.value = percent
+	_controls.dash_text.text = "Dash %d%%" % percent
+	_controls.dash_bar.value = percent
 
 
 func _update_kill_counter(context: Dictionary) -> void:
-	var counter := _hud.get_node_or_null("KillCounter") as Label
-	if counter != null:
-		counter.text = "Kills %d" % int(context.get("enemies_defeated", 0))
+	_controls.kills.text = "Kills %d" % int(context.get("enemies_defeated", 0))
 
 
 func _update_run_timer(context: Dictionary) -> void:
-	var timer := _hud.get_node_or_null("RunTimer") as Label
-	if timer != null:
-		timer.text = format_run_time(float(context.get("run_time_seconds", 0.0)))
+	_controls.timer.text = format_run_time(float(context.get("run_time_seconds", 0.0)))
 
 
 func _update_banner(context: Dictionary) -> void:
-	var event_state: Dictionary = context.get("page_event_state", {})
-	var boss_state: Dictionary = context.get("boss_state", {})
-	var banner := _hud.get_node_or_null("TopRightBanner") as Control
-	if banner == null:
-		return
-	var show_event: bool = bool(event_state.get("active", false))
-	var show_boss: bool = not show_event and boss_state.get("id", &"") != &"" and not bool(boss_state.get("defeated", false))
-	banner.visible = show_event or show_boss
-	if show_event:
-		_set_banner("Page Event", "Fill the Color Well", "%d%%" % int(event_state.get("progress_percent", 0)), "%d/%d, %s" % [
-			int(event_state.get("progress", 0)),
-			int(event_state.get("required_progress", 0)),
-			format_run_time(float(event_state.get("time_remaining_seconds", 0.0))),
-		], float(event_state.get("progress_percent", 0)))
-	elif show_boss:
-		var metric := "Queued" if bool(boss_state.get("queued_for_event", false)) else "%d%%" % int(boss_state.get("hp_percent", 0))
-		_set_banner("Crownless Echo", "The Scribble King Stirs", metric, "3:30", float(boss_state.get("hp_percent", 0)))
+	var event: Dictionary = context.get("page_event_state", {})
+	var boss: Dictionary = context.get("boss_state", {})
+	if bool(event.get("active", false)):
+		_show_event_banner(event)
+	elif boss.get("id", &"") != &"" and not bool(boss.get("defeated", false)):
+		_show_boss_banner(boss)
+	else:
+		_controls.banner.visible = false
+
+
+func _show_event_banner(event: Dictionary) -> void:
+	_controls.banner_kicker.text = "Page Event"
+	_controls.banner_title.text = "Fill the Color Well"
+	_controls.banner_subline.text = "%d/%d, %s" % [
+		int(event.get("progress", 0)),
+		int(event.get("required_progress", 0)),
+		format_run_time(float(event.get("time_remaining_seconds", 0.0))),
+	]
+	_show_progress(float(event.get("progress_percent", 0)))
+
+
+func _show_boss_banner(boss: Dictionary) -> void:
+	_controls.banner_kicker.text = "Crownless Echo"
+	_controls.banner_title.text = "The Scribble King Stirs"
+	_controls.banner_subline.text = "3:30"
+	_show_progress(float(boss.get("hp_percent", 0)))
+	if bool(boss.get("queued_for_event", false)):
+		_controls.banner_metric.text = "Queued"
+
+
+func _show_progress(percent: float) -> void:
+	_controls.banner.visible = true
+	_controls.banner_metric.text = "%d%%" % int(percent)
+	_controls.banner_bar.value = clampf(percent, 0.0, 100.0)
 
 
 func _update_event_marker(context: Dictionary) -> void:
-	var marker := _hud.get_node_or_null("PageEventEdgeMarker") as Label
-	if marker == null:
-		return
 	var event_state: Dictionary = context.get("page_event_state", {})
-	marker.visible = bool(event_state.get("edge_marker_visible", false))
-
-
-func _set_banner(kicker: String, title: String, metric: String, subline: String, progress: float) -> void:
-	(label("BannerKicker")).text = kicker
-	(label("BannerTitle")).text = title
-	(label("BannerMetric")).text = metric
-	(label("BannerSubline")).text = subline
-	var bar := _hud.get_node_or_null("TopRightBanner/BannerStack/BannerProgress") as ProgressBar
-	if bar != null:
-		bar.value = clampf(progress, 0.0, 100.0)
+	_controls.event_marker.visible = bool(event_state.get("edge_marker_visible", false))
 
 
 func _update_xp(context: Dictionary) -> void:
 	var current := int(context.get("current_level_xp", 0))
 	var threshold := maxi(1, int(context.get("xp_threshold", 1)))
 	var percent := clampi(roundi(float(current) / float(threshold) * 100.0), 0, 100)
-	var bar := _hud.get_node_or_null("BottomXPBar/XPProgress") as ProgressBar
-	if bar != null:
-		bar.value = percent
-	var text := _hud.get_node_or_null("BottomXPBar/XPPercentLabel") as Label
-	if text != null:
-		text.text = "XP %d%%" % percent
+	_controls.xp_bar.value = percent
+	_controls.xp_text.text = "XP %d%%" % percent
 
 
 func _update_level(context: Dictionary) -> void:
-	(label("LevelBadge")).text = "Level %d" % int(context.get("run_level", 0))
+	_controls.level.text = "Level %d" % int(context.get("run_level", 0))
 
 
 func _update_pet(context: Dictionary) -> void:
-	(label("PetBadge")).text = "Dog T%d: %s" % [
-		int(context.get("dog_tier", 1)),
-		String(context.get("dog_feedback_text", "Dog")),
-	]
-	var icon := _hud.get_node_or_null("DogPetIcon") as Label
-	if icon != null:
-		icon.scale = Vector2.ONE * (1.18 if String(context.get("dog_feedback_text", "Dog")) != "Dog" else 1.0)
+	var feedback := String(context.get("dog_feedback_text", "Dog"))
+	_controls.pet.text = "Dog T%d: %s" % [int(context.get("dog_tier", 1)), feedback]
+	_controls.dog_icon.scale = Vector2.ONE * (1.18 if feedback != "Dog" else 1.0)
 
 
-func _update_loadout(context: Dictionary) -> void:
-	_update_slot_row(_hud.get_node_or_null("LoadoutBook/WeaponSlots"), _names_with_levels(weapon_display_names(context.get("weapon_ids", [])), context.get("weapon_ids", []), context.get("weapon_levels", {})))
-	_update_slot_row(_hud.get_node_or_null("LoadoutBook/ItemSlots"), _names_with_levels(passive_display_names(context.get("passive_ids", [])), context.get("passive_ids", []), context.get("passive_levels", {})))
-
-
-func _update_slot_row(row: Node, names: Array[String]) -> void:
-	if row == null:
+## Only a new run or a successful upgrade changes the equipment rows.
+func update_loadout(context: Dictionary) -> void:
+	if _controls == null:
 		return
-	var visible_names := names.duplicate()
-	if visible_names.size() == 1 and visible_names[0] == "none":
-		visible_names.clear()
-	for index in SLOT_COUNT:
-		var slot := row.get_node_or_null("Slot%d" % (index + 1)) as Label
-		if slot == null:
-			continue
-		slot.text = visible_names[index] if index < visible_names.size() else "Empty"
+	var weapons: Array = context.get("weapon_ids", [])
+	var items: Array = context.get("passive_ids", [])
+	_update_slot_row(_controls.weapon_slots, weapon_display_names(weapons), weapons, context.get("weapon_levels", {}))
+	_update_slot_row(_controls.item_slots, passive_display_names(items), items, context.get("passive_levels", {}))
 
 
-func _names_with_levels(names: Array[String], ids: Array, levels: Dictionary) -> Array[String]:
-	var result: Array[String] = []
-	for index in names.size():
-		if names[index] == "none":
-			continue
-		var id = ids[index] if index < ids.size() else &""
-		result.append("%s Lv%d" % [names[index], int(levels.get(id, 1))])
-	if result.is_empty():
-		result.append("none")
-	return result
+func _update_slot_row(slots: Array[Label], names: Array[String], ids: Array, levels: Dictionary) -> void:
+	for index in slots.size():
+		if index < ids.size():
+			slots[index].text = "%s Lv%d" % [names[index], int(levels.get(ids[index], 1))]
+		else:
+			slots[index].text = "Empty"
 
 
 func label(node_name: String) -> Label:
-	return _find_named(_hud, node_name) as Label
-
-
-func _find_named(node: Node, node_name: String) -> Node:
-	if node == null:
+	if _hud == null:
 		return null
-	if node.name == node_name:
-		return node
-	for child in node.get_children():
-		var found := _find_named(child, node_name)
-		if found != null:
-			return found
-	return null
+	return _hud.find_child(node_name, true, false) as Label
 
 
 func _panel_style(bg_color: Color, border_color: Color, border_width: int) -> StyleBoxFlat:

@@ -34,11 +34,16 @@ func _initialize() -> void:
 	_assert_true(enemy is CharacterBody3D, "enemy must spawn as CharacterBody3D", failures)
 	_assert_true(enemy_health != null and enemy_health.has_method("is_alive"), "enemy must own health", failures)
 	_assert_true(weapon_manager != null and weapon_manager.has_method("debug_hit_count"), "auto weapon manager must exist", failures)
-	_assert_true(damage_manager != null and damage_manager.has_method("debug_spawned_count"), "damage number manager must exist", failures)
+	_assert_true(damage_manager != null and damage_manager.has_method("debug_presented_count"), "damage number manager must report presented hits", failures)
 	_assert_true(pagecraft_manager != null and pagecraft_manager.has_method("debug_mark_count"), "Pagecraft manager must exist", failures)
 	_assert_true(runtime != null and runtime.has_method("debug_xp_total"), "runtime XP stub must exist", failures)
 	_assert_true(camera != null and camera.current, "gameplay camera must be current", failures)
 	_assert_true(hud != null and hud.visible, "minimal HUD must be visible", failures)
+	_assert_true(runtime != null and runtime.has_method("debug_enemies_defeated"), "runtime must report enemy defeats", failures)
+	if not failures.is_empty():
+		root.queue_free()
+		_finish(failures)
+		return
 
 	if player != null and player.has_method("debug_integrate"):
 		var start_position: Vector3 = player.global_position
@@ -49,16 +54,20 @@ func _initialize() -> void:
 	if enemy != null and enemy.has_method("debug_distance_to_target"):
 		starting_enemy_distance = enemy.debug_distance_to_target()
 
-	for index in 720:
-		await physics_frame
-
+	# Check the first spawn before the director can reuse it for another enemy.
+	await physics_frame
 	if enemy != null and enemy.has_method("debug_distance_to_target"):
 		_assert_true(enemy.debug_distance_to_target() < starting_enemy_distance or not enemy.visible, "enemy must chase player or die before contact", failures)
+
+	for index in 720:
+		await physics_frame
+		if runtime.debug_enemies_defeated() > 0:
+			break
+
 	if weapon_manager != null:
 		_assert_true(weapon_manager.debug_hit_count() > 0, "auto weapon must hit", failures)
-	_assert_true(_has_dead_or_despawned_enemy(root), "at least one enemy must die", failures)
-	if damage_manager != null:
-		_assert_true(damage_manager.debug_spawned_count() > 0, "damage numbers must spawn", failures)
+	_assert_true(runtime.debug_enemies_defeated() > 0, "at least one enemy must die", failures)
+	_assert_true(damage_manager.debug_presented_count() > 0, "a hit must display a damage number", failures)
 	if runtime != null and runtime.debug_xp_total() == 0:
 		var pickup := _first_visible_pickup(root)
 		if player != null and pickup != null:
@@ -148,21 +157,6 @@ func _first_enemy_any(root: Node) -> Node3D:
 		if child is Node3D:
 			return child
 	return null
-
-
-func _has_dead_or_despawned_enemy(root: Node) -> bool:
-	var enemies := root.get_node_or_null("RunRoot/Actors/Enemies")
-	if enemies == null:
-		return false
-	for child in enemies.get_children():
-		if not child is Node3D:
-			continue
-		var health := child.get_node_or_null("HealthComponent")
-		if health != null and health.has_method("is_alive") and not health.is_alive():
-			return true
-		if not (child as Node3D).visible:
-			return true
-	return false
 
 
 func _first_living_enemy(root: Node) -> Node3D:

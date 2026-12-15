@@ -63,12 +63,19 @@ func _initialize() -> void:
 		_finish(failures)
 		return
 
+	var handoffs: Array = []
+	var source := root.get_node_or_null("GameBootstrap")
+	if source != null and source.has_signal("shell_ready"):
+		source.shell_ready.connect(func(refs): handoffs.append(refs))
 	get_root().add_child(root)
 	await process_frame
 
 	var bootstrap := root.get_node_or_null("GameBootstrap")
 	_assert_true(bootstrap != null, "GameBootstrap node must exist", failures)
 	_assert_true(bootstrap != null and bootstrap.has_method("validate_shell"), "GameBootstrap must expose validate_shell", failures)
+	_assert_true(handoffs.size() == 1, "bootstrap must emit one shell handoff", failures)
+	if handoffs.size() == 1:
+		_assert_true(bootstrap.get("boot_refs") == handoffs[0], "deferred startup must reuse the validated handoff", failures)
 
 	if bootstrap != null and bootstrap.has_method("validate_shell"):
 		var result = bootstrap.validate_shell(root)

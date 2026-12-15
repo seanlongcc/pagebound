@@ -21,6 +21,7 @@ func _initialize() -> void:
 	var runtime := root.get_node_or_null("RunRoot/FirstPlayableRuntime")
 	var player := root.get_node_or_null("RunRoot/Actors/Players/Player") as CharacterBody3D
 	var weapon_manager := root.get_node_or_null("RunRoot/Projectiles/WeaponManager")
+	var director := root.get_node_or_null("RunRoot/RunDirector")
 	var enemy := root.get_node_or_null("RunRoot/Actors/Enemies/WaxImp")
 	var enemy_health: Node = null
 	if enemy != null:
@@ -32,6 +33,10 @@ func _initialize() -> void:
 	_assert_true(enemy != null and enemy.has_method("debug_distance_to_target"), "Wax Imp enemy must spawn", failures)
 	_assert_true(enemy_health != null and enemy_health.has_method("is_alive"), "enemy must own HealthComponent", failures)
 
+	# Keep this first spawn isolated so a respawn cannot reuse its health component.
+	_assert_true(director != null, "director must spawn the opening enemies", failures)
+	if director != null:
+		director.stop()
 	var starting_distance := 999.0
 	if enemy != null:
 		if player != null:
@@ -40,6 +45,8 @@ func _initialize() -> void:
 
 	for index in 420:
 		await physics_frame
+		if enemy_health != null and not enemy_health.is_alive():
+			break
 
 	if enemy != null:
 		_assert_true(enemy.debug_distance_to_target() < starting_distance or not enemy.visible, "enemy must chase player or die before contact", failures)

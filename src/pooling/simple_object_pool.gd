@@ -20,8 +20,7 @@ func configure(factory: Callable, root: Node, new_hard_cap: int, initial_size: i
 	for index in initial_size:
 		var instance := _create_instance()
 		if instance != null:
-			_deactivate_instance(instance)
-			_inactive.append(instance)
+			_store(instance)
 
 
 ## Requests one pooled instance or returns null when the hard cap is reached.
@@ -44,11 +43,17 @@ func request_instance() -> Node:
 
 ## Returns one active instance to the inactive pool.
 func return_instance(instance: Node) -> void:
-	if instance == null:
+	var index := _active.find(instance)
+	if index < 0:
 		return
-	_active.erase(instance)
-	_deactivate_instance(instance)
-	_inactive.append(instance)
+	_active.remove_at(index)
+	_store(instance)
+
+
+## End a run without destroying the warm pool or returning a visual twice.
+func return_all() -> void:
+	while not _active.is_empty():
+		_store(_active.pop_back())
 
 
 ## Returns active instance count.
@@ -72,6 +77,9 @@ func _create_instance() -> Node:
 	return instance
 
 
-func _deactivate_instance(instance: Node) -> void:
+func _store(instance: Node) -> void:
+	if instance.has_method("reset_for_pool"):
+		instance.reset_for_pool()
 	instance.visible = false
 	instance.set_process(false)
+	_inactive.append(instance)

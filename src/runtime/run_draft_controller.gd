@@ -174,6 +174,9 @@ func _close_draft() -> void:
 func force_close(keep_tree_paused: bool = false) -> void:
 	_draft_open = false
 	_pending_drafts.clear()
+	_current_choices.clear()
+	_focused_choice_index = 0
+	_selected_choice_id = &""
 	if _level_up_screen != null:
 		_level_up_screen.visible = false
 	if _modal_layer != null:
